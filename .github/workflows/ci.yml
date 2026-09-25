@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    name: Migration tools (URL contract, crawler, parity, SigV4, media copy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: tools
+
+  web:
+    name: Web app (lint, types, unit, build, e2e on memory and MySQL + Redis)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+      redis:
+        image: redis:8
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: E2E on the in-memory sample store
+        run: npm run test:e2e
+      - name: Schema smoke test (MySQL 8.4)
+        run: |
+          mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE smoke"
+          mysql -h127.0.0.1 -uroot -proot smoke < ../../db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot smoke < ../../db/smoke-test.sql
+      - name: Load schema + seed, least-privilege app account
+        run: |
+          npm run db:seed-sql
+          mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE lentera; CREATE USER 'lentera_app'@'%' IDENTIFIED BY 'ci-only'; GRANT SELECT, INSERT, UPDATE, DELETE ON lentera.* TO 'lentera_app'@'%';"
+          mysql -h127.0.0.1 -uroot -proot lentera < ../../db/schema.sql
+          mysql -h127.0.0.1 -uroot -proot lentera < ../../db/seed.sql
+      - name: E2E on MySQL 8.4 + Redis 8
+        env:
+          DATABASE_URL: mysql://lentera_app:ci-only@127.0.0.1:3306/lentera
+          REDIS_URL: redis://127.0.0.1:6379
+        run: npm run test:e2e
+
+  security:
+    name: Dependency audit and static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: npm audit (production dependencies, high and above)
+        working-directory: apps/web
+        run: npm audit --omit=dev --audit-level=high
+      - name: Semgrep (OSS rules for TypeScript, Node.js, secrets)
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:latest
+          semgrep scan --config p/typescript --config p/nodejs --config p/secrets
+          --error --metrics off --exclude node_modules --exclude .next

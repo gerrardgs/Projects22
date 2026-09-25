@@ -1,0 +1,13 @@
+{
+  "name": "lentera-migration-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gate 1 baseline crawler, Gate 3 URL parity checker, and the executable URL contract for the Lentera migration.",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "baseline": "node url-baseline/crawl.mjs",
+    "parity": "node url-parity/check.mjs"
+  }
+}

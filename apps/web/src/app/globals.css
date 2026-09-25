@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/* Tokens: docs/DESIGN_SYSTEM.md. Brand colours are placeholders until official assets arrive. */
+:root {
+  --paper: #ffffff;
+  --paper-2: #f5f4f1;
+  --ink: #121417;
+  --ink-2: #3d4148;
+  --muted: #6b7079;
+  --rule: #e3e1dc;
+  --ember: #c8321e;       /* accent: lantern flame */
+  --ember-ink: #ffffff;
+  --amber: #f2a541;
+  --night: #0f1216;       /* dark bands (video, footer) */
+  --night-2: #1b2027;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-ember: var(--ember);
+  --color-amber: var(--amber);
+  --color-night: var(--night);
+  --color-night-2: var(--night-2);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-serif: var(--font-serif4), Georgia, serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+  overflow-x: clip; /* full-bleed bands use 100vw, which includes the scrollbar */
+}
+
+.headline { font-family: var(--font-serif); letter-spacing: -0.01em; line-height: 1.15; }
+.kicker { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Link hover: underline only the headline, like most news portals. */
+.story:hover .story-title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.story:focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
+
+/* Breaking-news ticker. Pauses on hover and respects reduced motion. */
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ticker-track { animation: ticker 60s linear infinite; width: max-content; }
+.ticker:hover .ticker-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .ticker-track { animation: none; } }
+
+/* Article body typography. */
+.prose-lentera { font-family: var(--font-serif); font-size: 1.1875rem; line-height: 1.75; color: #1d2025; }
+.prose-lentera p { margin: 0 0 1.3em; }
+.dropcap > p:first-of-type::first-letter {
+  float: left; font-size: 3.6em; line-height: 0.85; padding: 0.06em 0.1em 0 0; font-weight: 700; color: var(--ember);
+}
+.prose-lentera h2 { font-family: var(--font-sans); font-size: 1.3rem; font-weight: 800; margin: 1.8em 0 0.6em; letter-spacing: -0.01em; }
+.prose-lentera blockquote {
+  margin: 1.8em 0; padding: 0.2em 0 0.2em 1.1em; border-left: 4px solid var(--ember);
+  font-size: 1.35rem; line-height: 1.5; font-style: italic; color: var(--ink);
+}
+.prose-lentera blockquote p { margin: 0; }
+
+/* Anti-CLS ad slots: space is reserved before any creative loads. */
+.ad-slot { aspect-ratio: var(--ad-w) / var(--ad-h); width: 100%; max-width: calc(var(--ad-w) * 1px); margin-inline: auto; }
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
