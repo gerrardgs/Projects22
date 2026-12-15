@@ -2,12 +2,13 @@
 // Category ids and names are the real ones from lenteratoday.com/sitemap.xml (25 Sep 2026);
 // tenant hostnames for regional editions are placeholders until Gate 0 fixes the real list.
 
+import { defaultAdSlots } from '../ads';
 import type { AdSlots, Author, Category, Role, Tenant } from '../types';
 
 // Gate 0 fixed the count (25 Sep 2026): 1 main domain + 8 regional domains. Hostnames of the
 // regional domains are not known yet, so regional-1 ... regional-8 are placeholders.
 export const TENANTS: Tenant[] = [
-  { id: 1, code: 'today', hostname: 'lenteratoday.com', displayName: 'Lentera Today', tagline: 'Terang, tajam, terpercaya' },
+  { id: 1, code: 'today', hostname: 'lenteratoday.com', displayName: 'Lentera Today', tagline: 'Terkini, Berimbang, dan Terpercaya' },
   ...Array.from({ length: 8 }, (_, i): Tenant => ({
     id: i + 2,
     code: `regional-${i + 1}`,
@@ -47,7 +48,7 @@ export const CATEGORIES: Category[] = [
 
 // Development accounts. Passwords come from SEED_PASSWORD (see .env.example); 2FA is enrolled on
 // first login for admin and redaktur.
-export const SEED_USERS: Array<{ id: number; email: string; displayName: string; role: Role }> = [
+export const SEED_USERS: Array<{ id: number; email: string; displayName: string; role: Role; tenantId?: number }> = [
   { id: 1, email: 'redaksi@contoh.invalid', displayName: 'Redaksi Lentera', role: 'redaktur' },
   { id: 2, email: 'kota@contoh.invalid', displayName: 'Tim Liputan Kota', role: 'wartawan' },
   { id: 3, email: 'ekonomi@contoh.invalid', displayName: 'Tim Liputan Ekonomi', role: 'wartawan' },
@@ -56,6 +57,8 @@ export const SEED_USERS: Array<{ id: number; email: string; displayName: string;
   { id: 6, email: 'gayahidup@contoh.invalid', displayName: 'Tim Gaya Hidup', role: 'wartawan' },
   { id: 7, email: 'admin@contoh.invalid', displayName: 'Admin Sistem', role: 'admin' },
   { id: 8, email: 'iklan@contoh.invalid', displayName: 'Admin Iklan', role: 'iklan' },
+  // Ad staff of one branch: can manage ads of regional-1 only (users.tenant_id).
+  { id: 9, email: 'iklan.regional1@contoh.invalid', displayName: 'Iklan Regional 1', role: 'iklan', tenantId: 2 },
 ];
 
 // Default tags by category (indexes into TAGS) when a row does not specify its own.
@@ -65,19 +68,17 @@ export const TAGS_BY_CATEGORY: Record<number, number[]> = {
 
 export const TAGS = ['Lalu Lintas', 'Banjir', 'UMKM', 'Pendidikan', 'Kesehatan', 'Sepak Bola', 'Wisata', 'Transparansi'];
 
-// Standard IAB sizes (docs/DESIGN_SYSTEM.md). Same layout on every domain by default.
-export const DEFAULT_AD_SLOTS: AdSlots = {
-  leaderboard: { width: 728, height: 90 },
-  'mobile-banner': { width: 320, height: 100 },
-  'medium-rectangle': { width: 300, height: 250 },
-  'half-page': { width: 300, height: 600 },
-};
+// Every domain starts with all placements at standard IAB sizes (apps/web/src/lib/ads.ts); each domain then
+// keeps its own set, sizes, banners and ads.txt.
+export const DEFAULT_AD_SLOTS: AdSlots = defaultAdSlots();
 
 // Legacy banner ids observed in /main/banner_ref/{id} links (25 Sep 2026); targets are placeholders.
 export const SEED_BANNERS = [
-  { id: 76, tenantId: 1, slotCode: 'leaderboard', title: 'Contoh banner mitra A', targetUrl: 'https://contoh.invalid/mitra-a' },
-  { id: 82, tenantId: 1, slotCode: 'medium-rectangle', title: 'Contoh banner mitra B', targetUrl: 'https://contoh.invalid/mitra-b' },
-  { id: 83, tenantId: 1, slotCode: 'half-page', title: 'Contoh banner mitra C', targetUrl: null },
+  { id: 76, tenantId: 1, slotCode: 'home-top', title: 'Contoh banner mitra A', targetUrl: 'https://contoh.invalid/mitra-a' },
+  { id: 82, tenantId: 1, slotCode: 'article-inline', title: 'Contoh banner mitra B', targetUrl: 'https://contoh.invalid/mitra-b' },
+  { id: 83, tenantId: 1, slotCode: 'article-sidebar', title: 'Contoh banner mitra C', targetUrl: null },
+  // A branch sells its own spaces: same placement, different advertiser (no ad is shared with the centre).
+  { id: 87, tenantId: 2, slotCode: 'home-top', title: 'Contoh banner mitra cabang Regional 1', targetUrl: 'https://contoh.invalid/mitra-cabang-1' },
 ];
 
 export const AUTHORS: Author[] = [

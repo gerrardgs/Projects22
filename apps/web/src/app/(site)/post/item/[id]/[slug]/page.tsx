@@ -34,7 +34,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: a.title,
     description: a.excerpt,
     alternates: { canonical: canonicalFor(a) },
-    openGraph: { type: 'article', title: a.title, description: a.excerpt, publishedTime: a.publishedAt, section: a.category.name },
+    openGraph: {
+      type: 'article', title: a.title, description: a.excerpt, publishedTime: a.publishedAt, section: a.category.name,
+      // Link previews (WhatsApp, Facebook, X) show the cover; the old site sends og:image too.
+      images: a.coverObjectKey ? [mediaUrl(a.coverObjectKey)!] : undefined,
+    },
+    twitter: { card: a.coverObjectKey ? 'summary_large_image' : 'summary', title: a.title, description: a.excerpt ?? undefined },
   };
 }
 
@@ -127,7 +132,7 @@ export default async function ArticlePage({ params }: Params) {
               <Link href={articlePath(related[0])} className="mt-1 block text-lg font-bold hover:underline">{related[0].title}</Link>
             </aside>
           )}
-          <BannerSlot code="medium-rectangle" className="my-8" />
+          <BannerSlot code="article-inline" className="my-8" />
           {/* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml -- paragraphs come from cleanArticleHtml (sanitize-html allowlist) */}
           <div className="prose-lentera" dangerouslySetInnerHTML={{ __html: paragraphs.slice(mid).join('\n') }} />
 
@@ -152,7 +157,7 @@ export default async function ArticlePage({ params }: Params) {
         <aside className="lg:col-span-4">
           <div className="space-y-8 lg:sticky lg:top-6">
             <MostRead items={mostRead} />
-            <BannerSlot code="half-page" className="hidden lg:grid" />
+            <BannerSlot code="article-sidebar" className="hidden lg:grid" />
           </div>
         </aside>
       </div>

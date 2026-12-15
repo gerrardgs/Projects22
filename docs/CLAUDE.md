@@ -23,8 +23,11 @@ apps/web/        Next.js 16: portal, News Center, API (baca apps/web/AGENTS.md: 
 ## Perintah
 
 ```bash
-# Tes alat migrasi (9 tes, harus hijau)
+# Tes alat migrasi (harus hijau)
 cd tools && npm test
+
+# ETL tabel vendor jw_blog/jw_blog_category ke database Lentera (docs/VENDOR-DUMP-AUDIT.md bagian 5)
+cd tools && MYSQL_HOST=127.0.0.1 MYSQL_PWD=... npm run etl:jw -- --source-db jw_lentera --out jw-import.sql
 
 # Aplikasi: lint, tipe, unit, build, e2e paritas
 cd apps/web && npm run test:all
@@ -49,6 +52,7 @@ mysql -uroot lentera_test < db/schema.sql && mysql -uroot lentera_test < db/smok
 
 - Jangan menjalankan crawl penuh atau request massal ke domain Lentera tanpa izin eksplisit.
 - Jangan menyentuh bucket media lama atau endpoint vendor apa pun.
+- Dump vendor (`lentera-blog.*`, `dump/`) dan hasil ETL (`jw-import*.sql`) adalah data produksi: jangan di-commit.
 - Setiap perubahan `url-contract.mjs` wajib disertai tes di `tools/test/` dan port yang sama di
   `apps/web/src/lib/url-contract.ts` (tes paritas memeriksa keduanya).
 - Redirect URL lama hanya lewat `apps/web/src/proxy.ts` (status 301). Helper redirect Next.js

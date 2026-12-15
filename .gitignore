@@ -16,6 +16,13 @@ baseline*.csv
 parity-report*.csv
 media-manifest*.csv
 media-assets*.sql
+jw-import*.sql
+jw-import-report*.json
+
+# vendor handover files (production data; never commit)
+/lentera-blog.*
+/dump/
+*.sql.gz
 
 .DS_Store
 

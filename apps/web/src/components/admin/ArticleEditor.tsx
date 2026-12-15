@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 import { api, ApiProblem, uploadFile } from './client';
+import { MediaPicker } from './MediaPicker';
 import { useAdmin } from './context';
 import { btn, Card, Field, inputCls, Notice, StatusBadge } from './ui';
 
@@ -93,9 +94,9 @@ export function ArticleEditor({ initial, mediaBase }: { initial: EditorArticle |
     const file = e.target.files?.[0];
     if (!file) return;
     await run(async () => {
-      const { key } = await uploadFile(file, csrf);
+      const { key, reused } = await uploadFile(file, csrf);
       set(field, key);
-      return 'Berkas terunggah; simpan untuk menerapkan';
+      return reused ? 'Berkas ini sudah ada di pustaka pusat; dipakai ulang tanpa unggah. Simpan untuk menerapkan' : 'Berkas terunggah; simpan untuk menerapkan';
     });
   };
   const wrap = (open: string, close: string) => {
@@ -166,6 +167,7 @@ export function ArticleEditor({ initial, mediaBase }: { initial: EditorArticle |
                 <img src={media(form.coverObjectKey)!} alt="" className="mb-2 aspect-video w-full rounded-md object-cover" />
               )}
               <input type="file" accept="image/jpeg,image/png,image/webp" onChange={upload('coverObjectKey')} className="text-xs" />
+              <MediaPicker onPick={(key) => set('coverObjectKey', key)} />
             </Field>
             {form.kind === 'reel' && (
               <Field label="Video (mp4)" hint={form.videoObjectKey ?? 'Belum ada video'}>

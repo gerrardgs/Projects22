@@ -64,8 +64,8 @@ export default async function Home() {
         </div>
       </section>
 
-      <BannerSlot code="leaderboard" className="my-6 hidden md:grid" />
-      <BannerSlot code="mobile-banner" className="my-6 md:hidden" />
+      <BannerSlot code="home-top" className="my-6 hidden md:grid" />
+      <BannerSlot code="home-top-mobile" className="my-6 md:hidden" />
 
       {gov.length > 0 && <FeatureGrid title="Pemerintahan & Hukum" href={categoryPath(cat(9))} items={gov} now={now} />}
 
@@ -76,7 +76,7 @@ export default async function Home() {
         <ListColumn title="Dunia" href={categoryPath(cat(16))} items={world} now={now} />
         <div>
           <ListColumn title="Bisnis & Teknologi" href={categoryPath(cat(13))} items={biz} now={now} />
-          <BannerSlot code="medium-rectangle" className="mt-6" />
+          <BannerSlot code="home-middle" className="mt-6" />
         </div>
       </section>
 

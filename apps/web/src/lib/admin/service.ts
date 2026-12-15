@@ -6,6 +6,7 @@ import { legacySlug } from '../seed/build';
 import { invalidateCache, repo } from '../repo';
 import { purgeUrls } from '../cdn';
 import { articlePath, categoryPath, reelPath } from '../url-contract';
+import { AdValidationError, canManageAds, validateAdSlots as validateSlotConfig, validateAdsTxt, validateCreative } from '../ads';
 import type { AdSlots, Article, ArticleDraft, Banner, Redirect, Store, User } from '../types';
 
 const now = () => new Date().toISOString();
@@ -163,20 +164,20 @@ export async function unpublish(user: User, id: number): Promise<Article> {
   return out;
 }
 
-// ---- ads ----
+// ---- ads (each domain has its own placements, banners and ads.txt; lib/ads.ts) ----
 
-export function validateAdSlots(input: unknown): AdSlots {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('ad slots harus berupa objek');
-  const out: AdSlots = {};
-  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-    if (!/^[a-z0-9-]{1,40}$/.test(k)) throw bad(`kode slot tidak valid: ${k}`);
-    const w = Number((v as AdSlots[string])?.width), h = Number((v as AdSlots[string])?.height);
-    if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 2000 || h > 2000) {
-      throw bad(`slot ${k}: width dan height wajib bilangan bulat 1-2000 (anti-CLS)`);
-    }
-    out[k] = { width: w, height: h };
+function adRule<T>(fn: () => T): T {
+  try { return fn(); } catch (e) {
+    if (e instanceof AdValidationError) throw bad(e.message);
+    throw e;
   }
-  return out;
+}
+
+export const validateAdSlots = (input: unknown): AdSlots => adRule(() => validateSlotConfig(input));
+
+// Ad staff scoped to one domain (users.tenant_id) may not touch another domain's ads.
+export function assertAdAccess(user: User, tenantId: number) {
+  if (!canManageAds(user, tenantId)) throw new ApiError(403, 'forbidden-tenant', 'Tidak berwenang untuk domain ini', 'Akun ini hanya mengelola iklan domainnya sendiri');
 }
 
 export async function saveAdSlots(tenantId: number, input: unknown) {
@@ -186,19 +187,29 @@ export async function saveAdSlots(tenantId: number, input: unknown) {
   return slots;
 }
 
+export async function saveAdsTxt(tenantId: number, input: unknown) {
+  const text = adRule(() => validateAdsTxt(input));
+  await repo().setAdsTxt(tenantId, text);
+  return text;
+}
+
 export async function saveBanner(tenantId: number, input: Partial<Banner>, id?: number): Promise<Banner> {
   const store = repo();
   const slots = await store.adSlots(tenantId);
   const existing = id !== undefined ? await store.banner(id) : null;
   if (id !== undefined && (!existing || existing.tenantId !== tenantId)) throw new ApiError(404, 'not-found', 'Banner tidak ditemukan');
   const b = { ...existing, ...input };
-  if (!b.slotCode || !slots[b.slotCode]) throw bad(`slot tidak ada di konfigurasi domain: ${b.slotCode}`);
+  if (!b.slotCode || !slots[b.slotCode]) throw bad(`posisi iklan tidak aktif di domain ini: ${b.slotCode}`);
   const title = String(b.title ?? '').trim();
   if (title.length < 2 || title.length > 160) throw bad('judul banner 2-160 karakter');
-  if (b.targetUrl && !/^https?:\/\/[^\s]+$/.test(b.targetUrl)) throw bad('target URL harus http(s)');
+  const creative = {
+    kind: b.kind ?? 'image', adsenseClient: b.adsenseClient || null, adsenseSlot: b.adsenseSlot || null,
+    imageObjectKey: b.imageObjectKey ?? null, targetUrl: b.targetUrl || null,
+  };
+  adRule(() => validateCreative(creative));
   if (b.startsAt && b.endsAt && Date.parse(b.startsAt) >= Date.parse(b.endsAt)) throw bad('tanggal mulai harus sebelum tanggal selesai');
   const saved = await store.saveBanner({
-    id, tenantId, slotCode: b.slotCode, title, imageObjectKey: b.imageObjectKey ?? null, targetUrl: b.targetUrl || null,
+    id, tenantId, slotCode: b.slotCode, title, ...creative,
     startsAt: b.startsAt ?? null, endsAt: b.endsAt ?? null, isActive: b.isActive ?? true,
   });
   await invalidateCache([tenantId]);

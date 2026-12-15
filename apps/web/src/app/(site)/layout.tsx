@@ -6,7 +6,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const tenant = await currentTenant();
   return {
     metadataBase: new URL(await currentOrigin()),
-    title: { default: `${tenant.displayName}: ${tenant.tagline}`, template: `%s | ${tenant.displayName}` },
+    title: { default: tenant.tagline ? `${tenant.displayName}: ${tenant.tagline}` : tenant.displayName, template: `%s | ${tenant.displayName}` },
     description: `Berita terkini dari ${tenant.displayName}, jaringan Lentera Media Group.`,
   };
 }

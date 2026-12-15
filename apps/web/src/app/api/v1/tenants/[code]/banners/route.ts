@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { handler, readJson, ApiError } from '@/lib/api';
-import { saveBanner } from '@/lib/admin/service';
+import { assertAdAccess, saveBanner } from '@/lib/admin/service';
 import { repo } from '@/lib/repo';
 import type { Banner } from '@/lib/types';
 
@@ -11,8 +11,14 @@ const tenantOf = async (code: string) => {
   return t;
 };
 
-export const GET = handler<P>({ roles: ['admin', 'iklan'] }, async ({ params }) =>
-  NextResponse.json(await repo().banners((await tenantOf(params.code)).id)));
+export const GET = handler<P>({ roles: ['admin', 'iklan'] }, async ({ params, auth }) => {
+  const t = await tenantOf(params.code);
+  assertAdAccess(auth.user, t.id);
+  return NextResponse.json(await repo().banners(t.id));
+});
 
-export const POST = handler<P>({ roles: ['admin', 'iklan'] }, async ({ req, params }) =>
-  NextResponse.json(await saveBanner((await tenantOf(params.code)).id, await readJson<Partial<Banner>>(req)), { status: 201 }));
+export const POST = handler<P>({ roles: ['admin', 'iklan'] }, async ({ req, params, auth }) => {
+  const t = await tenantOf(params.code);
+  assertAdAccess(auth.user, t.id);
+  return NextResponse.json(await saveBanner(t.id, await readJson<Partial<Banner>>(req)), { status: 201 });
+});

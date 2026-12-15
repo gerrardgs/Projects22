@@ -7,5 +7,6 @@ export const metadata = { title: 'Pengguna' };
 
 export default async function UsersPage() {
   await requireAuth(['admin']);
-  return <UsersManager users={(await repo().users()).map(publicUser)} />;
+  const [users, tenants] = await Promise.all([repo().users(), repo().tenants()]);
+  return <UsersManager users={users.map(publicUser)} domains={tenants.map((t) => ({ id: t.id, code: t.code, displayName: t.displayName }))} />;
 }

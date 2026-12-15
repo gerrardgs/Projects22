@@ -77,6 +77,54 @@ Unggahan baru dari News Center langsung ke R2 lewat presigned URL, tanpa melewat
 absolut di HTML artikel lama tetap valid tanpa perubahan. Verifikasi salinan: jumlah objek dan
 `sha256` per objek di `media_assets`.
 
+### 5.1 Aset terpusat (permintaan Lentera, 15 Des 2026)
+
+Semua gambar dan video hanya disimpan sekali, di pusat (`cdn.lentera.co`). Portal cabang tidak punya
+penyimpanan sendiri dan tidak menyalin berkas. Bentuknya hierarki segitiga:
+
+```
+                 cdn.lentera.co  (satu berkas per aset, key c/newscenter/...)
+                        ^
+                        |  href yang sama
+     +------------------+------------------+
+ lenteratoday.com   cabang 1   ...   cabang 8
+```
+
+- **Berita yang sama di banyak domain**: satu baris `articles`, ditampilkan lewat `article_tenants` (BR-04).
+  Cover dan gambar di isi artikel menunjuk key yang sama, jadi setiap domain memuat URL aset pusat yang sama.
+- **Berita cabang yang memakai foto yang sama**: redaksi memilih foto dari **Pustaka pusat**
+  (`GET /api/v1/media`, tombol di editor), atau mengunggah ulang berkas yang sama. Browser menghitung
+  SHA-256 berkas, dan `POST /api/v1/media/uploads` mengembalikan key lama (`reused: true`) tanpa unggah ulang.
+- **Data lama**: sistem vendor sudah memakai pola ini. 14.504 artikel hasil sinkronisasi News Center (`blog_shift_id`)
+  menunjuk gambar di `c/newscenter/news/{yymm}/`.
+- **Keterbatasan yang diketahui**: SHA-256 dihitung browser. Staf yang memalsukan hash lewat API bisa membuat
+  unggahan berikutnya mendapat berkas yang salah. Mitigasinya: editor selalu menampilkan pratinjau sebelum
+  simpan, dan `media_assets.uploaded_by` mencatat pengunggah. Penguatan berikutnya: tandatangani header
+  `x-amz-checksum-sha256` di presigned PUT supaya R2 menolak isi yang tidak cocok. R2 mendukung SHA-256 di
+  PutObject (catatan rilis R2, akhir 2024), tapi perilakunya pada presigned URL belum terdokumentasi, jadi harus diuji dulu di bucket asli.
+
+### 5.2 Iklan per domain (permintaan Lentera, 15 Des 2026)
+
+Ruang iklan pusat dan setiap cabang berbeda semua. Tidak ada iklan yang dibagi antar domain.
+
+| Yang berbeda per domain | Disimpan di | Diatur oleh |
+|---|---|---|
+| Posisi iklan yang aktif dan ukurannya (katalog di `apps/web/src/lib/ads.ts`); posisi yang tidak aktif tidak dirender | `tenant_configs.ad_slots_config` | Admin, atau peran iklan domain itu |
+| Banner gambar (pesanan langsung) dan unit Google AdSense | `ad_banners.tenant_id` | sama |
+| `ads.txt` (dilayani di `/ads.txt` domain itu saja; kosong berarti 404) | `tenant_configs.ads_txt` | sama |
+
+Keamanan:
+- Akun peran `iklan` bisa diberi batas domain (`users.tenant_id`). Akun itu hanya melihat dan mengubah iklan domainnya;
+  setiap endpoint iklan menolak domain lain dengan 403, dan halaman admin hanya menampilkan domain yang boleh dikelola.
+- Unit AdSense disimpan sebagai dua ID yang divalidasi (`ca-pub-` diikuti angka, dan ID unit berupa angka).
+  Markup dan URL skrip dibuat oleh template tetap (`components/AdsenseUnit.tsx`). Tidak ada HTML atau skrip dari
+  tim iklan yang disimpan. Pola yang sama dipaksakan di service, constraint database `chk_banner_adsense`, dan saat render.
+- `ads.txt` divalidasi per baris mengikuti format IAB (record `domain, ID, DIRECT|RESELLER[, cert]`, variabel, komentar).
+
+Belum ditentukan Lentera (lihat [templates/DAFTAR-PERTANYAAN-2026-12.md](templates/DAFTAR-PERTANYAAN-2026-12.md) B3):
+posisi final per domain, jaringan iklan per domain, dan isi posisi kosong. Semuanya cukup diisi lewat halaman
+admin "Iklan & slot", tanpa perubahan kode.
+
 ## 6. Topologi DNS saat migrasi
 
 | Fase | NS `lenteratoday.com` / `lentera.co` | Record menunjuk ke |

@@ -1,6 +1,6 @@
 import mysql, { type Pool, type PoolConnection, type RowDataPacket } from 'mysql2/promise';
 import type {
-  AdSlots, Article, ArticleView, Banner, Category, ListOptions, Page, Redirect, Session, Store, Tag, Tenant, User,
+  AdSlots, Article, ArticleView, Banner, Category, ListOptions, MediaAsset, Page, Redirect, Session, Store, Tag, Tenant, User,
 } from '../types';
 import { legacySlug } from '../seed/build';
 
@@ -14,6 +14,11 @@ export function createMysqlStore(url: string): Store {
     (await c.query<T[]>(sql, params))[0];
   const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null);
   const ids = (s: unknown) => String(s ?? '').split(',').filter(Boolean).map(Number);
+  const MEDIA_COLS = 'SELECT id, object_key, mime_type, byte_size, created_at FROM media_assets';
+  const mediaRow = (r: RowDataPacket): MediaAsset => ({
+    id: Number(r.id), objectKey: r.object_key, mimeType: r.mime_type,
+    byteSize: r.byte_size === null ? null : Number(r.byte_size), createdAt: iso(r.created_at)!,
+  });
 
   async function tx<T>(fn: (c: PoolConnection) => Promise<T>): Promise<T> {
     const c = await pool.getConnection();
@@ -30,7 +35,7 @@ export function createMysqlStore(url: string): Store {
     }
   }
 
-  const tenantRow = (r: RowDataPacket): Tenant => ({ id: r.id, code: r.code, hostname: r.hostname, displayName: r.display_name, tagline: '' });
+  const tenantRow = (r: RowDataPacket): Tenant => ({ id: r.id, code: r.code, hostname: r.hostname, displayName: r.display_name, tagline: r.tagline ?? '' });
 
   const ARTICLE_COLS = `a.id, a.primary_tenant_id, a.category_id, a.author_id, a.title, a.slug, a.excerpt, a.body_html,
     a.status, a.published_at, a.first_published_at, a.updated_at, a.ai_assisted, a.kind, a.video_object_key,
@@ -90,10 +95,11 @@ export function createMysqlStore(url: string): Store {
     id: r.id, email: r.email, displayName: r.display_name, role: r.role, passwordHash: r.password_hash,
     totpSecretEnc: r.totp_secret_enc ? Buffer.from(r.totp_secret_enc).toString('utf8') : null,
     totpEnabled: Boolean(r.totp_enabled), failedLogins: r.failed_logins, lockedUntil: iso(r.locked_until),
-    lastLoginAt: iso(r.last_login_at), isActive: Boolean(r.is_active),
+    lastLoginAt: iso(r.last_login_at), isActive: Boolean(r.is_active), tenantId: r.tenant_id ?? null,
   });
   const bannerRow = (r: RowDataPacket): Banner => ({
-    id: r.id, tenantId: r.tenant_id, slotCode: r.slot_code, title: r.title, imageObjectKey: r.image_object_key,
+    id: r.id, tenantId: r.tenant_id, slotCode: r.slot_code, title: r.title, kind: r.kind ?? 'image',
+    adsenseClient: r.adsense_client ?? null, adsenseSlot: r.adsense_slot ?? null, imageObjectKey: r.image_object_key,
     targetUrl: r.target_url, startsAt: iso(r.starts_at), endsAt: iso(r.ends_at), isActive: Boolean(r.is_active), clicks: Number(r.clicks),
   });
   const adminArticleById = async (id: number, c: Pool | PoolConnection = pool) => {
@@ -141,8 +147,19 @@ export function createMysqlStore(url: string): Store {
       const w = listWhere({ categoryId });
       return Number((await q(`SELECT COUNT(*) AS n ${PUBLIC_FROM}${w.sql}`, [tenantId, ...w.params]))[0].n);
     },
+    // Walks ix_stats_views from the top instead of sorting every published article (772 ms -> ~30 ms on
+    // the 75k-article vendor import). STRAIGHT_JOIN pins that order: after a re-import the optimizer
+    // otherwise starts from article_tenants and sorts all rows again (seen: 8-14 s under load).
+    // Articles without a stats row have 0 views and only fill the tail.
     async mostRead(tenantId, limit) {
-      return toViews(await q(`SELECT ${ARTICLE_COLS} ${PUBLIC_FROM} ORDER BY views DESC, a.id DESC LIMIT ?`, [tenantId, limit]));
+      const top = await q(`SELECT ${ARTICLE_COLS} FROM article_stats s
+        STRAIGHT_JOIN articles a ON a.id = s.article_id AND a.status = 'published'
+        STRAIGHT_JOIN article_tenants at ON at.article_id = a.id AND at.tenant_id = ?
+        ORDER BY s.views DESC, s.article_id DESC LIMIT ?`, [tenantId, limit]);
+      const rest = top.length < limit
+        ? await q(`SELECT ${ARTICLE_COLS} ${PUBLIC_FROM} AND s.article_id IS NULL ORDER BY a.id DESC LIMIT ?`, [tenantId, limit - top.length])
+        : [];
+      return toViews([...top, ...rest]);
     },
     async search(tenantId, text, limit) {
       const terms = text.split(/\s+/).filter(Boolean).slice(0, 6);
@@ -187,8 +204,8 @@ export function createMysqlStore(url: string): Store {
     async users() { return (await q('SELECT * FROM users ORDER BY id')).map(userRow); },
     async createUser(u) {
       const [res] = await pool.query<mysql.ResultSetHeader>(
-        'INSERT INTO users (email, display_name, role, password_hash, is_active) VALUES (?, ?, ?, ?, ?)',
-        [u.email.toLowerCase(), u.displayName, u.role, u.passwordHash, u.isActive]);
+        'INSERT INTO users (email, display_name, role, password_hash, is_active, tenant_id) VALUES (?, ?, ?, ?, ?, ?)',
+        [u.email.toLowerCase(), u.displayName, u.role, u.passwordHash, u.isActive, u.tenantId ?? null]);
       return userRow((await q('SELECT * FROM users WHERE id = ?', [res.insertId]))[0]);
     },
     async updateUser(id, patch) {
@@ -320,17 +337,25 @@ export function createMysqlStore(url: string): Store {
       await pool.query(`INSERT INTO tenant_configs (tenant_id, ad_slots_config) VALUES (?, ?)
         ON DUPLICATE KEY UPDATE ad_slots_config = VALUES(ad_slots_config)`, [tenantId, JSON.stringify(slots)]);
     },
+    async adsTxt(tenantId) {
+      return (await q('SELECT ads_txt FROM tenant_configs WHERE tenant_id = ?', [tenantId]))[0]?.ads_txt ?? null;
+    },
+    async setAdsTxt(tenantId, text) {
+      await pool.query(`INSERT INTO tenant_configs (tenant_id, ads_txt) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE ads_txt = VALUES(ads_txt)`, [tenantId, text]);
+    },
     async banners(tenantId) { return (await q('SELECT * FROM ad_banners WHERE tenant_id = ? ORDER BY id', [tenantId])).map(bannerRow); },
     async banner(id) { const r = (await q('SELECT * FROM ad_banners WHERE id = ?', [id]))[0]; return r ? bannerRow(r) : null; },
     async saveBanner(b) {
-      const vals = [b.tenantId, b.slotCode, b.title, b.imageObjectKey, b.targetUrl, b.startsAt ? new Date(b.startsAt) : null, b.endsAt ? new Date(b.endsAt) : null, b.isActive];
+      const vals = [b.tenantId, b.slotCode, b.title, b.kind, b.adsenseClient, b.adsenseSlot, b.imageObjectKey, b.targetUrl, b.startsAt ? new Date(b.startsAt) : null, b.endsAt ? new Date(b.endsAt) : null, b.isActive];
       let id = b.id;
       if (id !== undefined && (await q('SELECT id FROM ad_banners WHERE id = ?', [id]))[0]) {
-        await pool.query(`UPDATE ad_banners SET tenant_id = ?, slot_code = ?, title = ?, image_object_key = ?, target_url = ?,
-          starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?`, [...vals, id]);
+        await pool.query(`UPDATE ad_banners SET tenant_id = ?, slot_code = ?, title = ?, kind = ?, adsense_client = ?, adsense_slot = ?,
+          image_object_key = ?, target_url = ?, starts_at = ?, ends_at = ?, is_active = ? WHERE id = ?`, [...vals, id]);
       } else {
         const [res] = await pool.query<mysql.ResultSetHeader>(`INSERT INTO ad_banners (${id !== undefined ? 'id, ' : ''}tenant_id, slot_code, title,
-          image_object_key, target_url, starts_at, ends_at, is_active) VALUES (${id !== undefined ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?)`,
+          kind, adsense_client, adsense_slot, image_object_key, target_url, starts_at, ends_at, is_active)
+          VALUES (${id !== undefined ? '?, ' : ''}?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           id !== undefined ? [id, ...vals] : vals);
         id = res.insertId;
       }
@@ -350,8 +375,17 @@ export function createMysqlStore(url: string): Store {
       return res.affectedRows > 0;
     },
     async recordMedia(m) {
-      await pool.query(`INSERT INTO media_assets (object_key, mime_type, byte_size, uploaded_by) VALUES (?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE mime_type = VALUES(mime_type)`, [m.objectKey, m.mimeType, m.byteSize, m.uploadedBy]);
+      await pool.query(`INSERT INTO media_assets (object_key, mime_type, byte_size, uploaded_by, sha256) VALUES (?, ?, ?, ?, UNHEX(?))
+        ON DUPLICATE KEY UPDATE mime_type = VALUES(mime_type)`, [m.objectKey, m.mimeType, m.byteSize, m.uploadedBy, m.sha256]);
+    },
+    async mediaBySha256(sha256) {
+      const rows = await q(`${MEDIA_COLS} WHERE sha256 = UNHEX(?) ORDER BY id LIMIT 1`, [sha256]);
+      return rows.length ? mediaRow(rows[0]) : null;
+    },
+    async listMedia(o) {
+      const rows = await q(`${MEDIA_COLS} WHERE mime_type LIKE ? AND id < ? ORDER BY id DESC LIMIT ?`,
+        [`${o.mimePrefix}%`, o.beforeId ?? Number.MAX_SAFE_INTEGER, o.limit]);
+      return rows.map(mediaRow);
     },
   };
 }

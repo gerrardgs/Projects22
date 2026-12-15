@@ -122,7 +122,7 @@ export function Footer({ tenant, tenants, categories, sample, iklanPage }: {
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 md:grid-cols-4">
         <div>
           <div className="text-2xl font-black text-white">LENTERA <span className="headline italic text-amber">{tenant.code === 'today' ? 'today' : ''}</span></div>
-          <p className="mt-3 text-sm leading-relaxed">{tenant.tagline}. Bagian dari jaringan Lentera Media Group.</p>
+          <p className="mt-3 text-sm leading-relaxed">{tenant.tagline ? `${tenant.tagline}. ` : ''}Bagian dari jaringan Lentera Media Group.</p>
           {sample && (
             <p className="mt-4 rounded border border-amber/40 bg-amber/10 p-3 text-xs text-amber">
               Prototipe. Seluruh artikel adalah konten contoh fiktif, bukan berita sungguhan.

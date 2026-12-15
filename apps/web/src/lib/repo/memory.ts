@@ -1,5 +1,5 @@
 import type {
-  AdSlots, Article, ArticleView, Banner, ListOptions, Page, Redirect, Session, Store, Tag, User,
+  AdSlots, Article, ArticleView, Banner, ListOptions, MediaAsset, Page, Redirect, Session, Store, Tag, User,
 } from '../types';
 import { AUTHORS, CATEGORIES, DEFAULT_AD_SLOTS, SEED_BANNERS, SEED_USERS, TENANT_ALIASES, TENANTS } from '../seed/data';
 import { buildArticles, buildPages, buildTags, LEGACY_URLS, legacySlug } from '../seed/build';
@@ -17,13 +17,15 @@ export function createMemoryStore(): Store {
   const catById = new Map(CATEGORIES.map((c) => [c.id, c]));
   const tenantById = new Map(TENANTS.map((t) => [t.id, t]));
   const adSlots = new Map<number, AdSlots>(TENANTS.map((t) => [t.id, clone(DEFAULT_AD_SLOTS)]));
-  const banners: Banner[] = SEED_BANNERS.map((b) => ({ ...b, imageObjectKey: null, startsAt: null, endsAt: null, isActive: true, clicks: 0 }));
+  const banners: Banner[] = SEED_BANNERS.map((b) => ({ ...b, kind: 'image', adsenseClient: null, adsenseSlot: null, imageObjectKey: null, startsAt: null, endsAt: null, isActive: true, clicks: 0 }));
+  const adsTxt = new Map<number, string | null>();
   const redirects: Redirect[] = LEGACY_URLS.map(([tenantId, legacyPath, targetPath]) => ({ tenantId, legacyPath, targetPath, source: 'manual' }));
   const sessions = new Map<string, Session>();
   const idem = new Map<string, { status: number; body: unknown }>();
-  const media: Array<{ objectKey: string }> = [];
+  const media: Array<MediaAsset & { sha256: string | null }> = [];
   const users: User[] = SEED_USERS.map((u) => ({
     ...u, passwordHash: null, totpSecretEnc: null, totpEnabled: false, failedLogins: 0, lockedUntil: null, lastLoginAt: null, isActive: true,
+    tenantId: u.tenantId ?? null,
   }));
   // Seed passwords are hashed once, lazily (scrypt is deliberately slow).
   let ready: Promise<void> | null = null;
@@ -119,7 +121,7 @@ export function createMemoryStore(): Store {
     async createUser(u) {
       await ensureUsers();
       if (users.some((x) => x.email === u.email)) throw new Error('duplicate email');
-      const created: User = { ...u, id: Math.max(...users.map((x) => x.id)) + 1, totpSecretEnc: null, totpEnabled: false, failedLogins: 0, lockedUntil: null, lastLoginAt: null };
+      const created: User = { ...u, tenantId: u.tenantId ?? null, id: Math.max(...users.map((x) => x.id)) + 1, totpSecretEnc: null, totpEnabled: false, failedLogins: 0, lockedUntil: null, lastLoginAt: null };
       users.push(created);
       return clone(created);
     },
@@ -197,6 +199,8 @@ export function createMemoryStore(): Store {
     async idempotency(userId, keyHash) { return clone(idem.get(`${userId}:${keyHash}`) ?? null); },
     async saveIdempotency(userId, keyHash, status, body) { idem.set(`${userId}:${keyHash}`, clone({ status, body })); },
     async setAdSlots(tenantId, slots) { adSlots.set(tenantId, clone(slots)); },
+    async adsTxt(tenantId) { return adsTxt.get(tenantId) ?? null; },
+    async setAdsTxt(tenantId, text) { adsTxt.set(tenantId, text); },
     async banners(tenantId) { return clone(banners.filter((b) => b.tenantId === tenantId)); },
     async banner(id) { return clone(banners.find((b) => b.id === id) ?? null); },
     async saveBanner(b) {
@@ -219,6 +223,19 @@ export function createMemoryStore(): Store {
       redirects.splice(i, 1);
       return true;
     },
-    async recordMedia(m) { media.push({ objectKey: m.objectKey }); },
+    async recordMedia(m) {
+      if (media.some((x) => x.objectKey === m.objectKey)) return;
+      media.push({ id: media.length + 1, objectKey: m.objectKey, mimeType: m.mimeType, byteSize: m.byteSize, sha256: m.sha256, createdAt: new Date().toISOString() });
+    },
+    async mediaBySha256(sha256) {
+      const m = media.find((x) => x.sha256 === sha256);
+      return m ? { id: m.id, objectKey: m.objectKey, mimeType: m.mimeType, byteSize: m.byteSize, createdAt: m.createdAt } : null;
+    },
+    async listMedia(o) {
+      return media
+        .filter((x) => x.mimeType.startsWith(o.mimePrefix) && (o.beforeId === undefined || x.id < o.beforeId))
+        .sort((a, b) => b.id - a.id).slice(0, o.limit)
+        .map(({ id, objectKey, mimeType, byteSize, createdAt }) => ({ id, objectKey, mimeType, byteSize, createdAt }));
+    },
   };
 }

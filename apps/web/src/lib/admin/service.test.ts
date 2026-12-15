@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { addRedirect, createDraft, publish, saveAdSlots, saveBanner, setTenants, unpublish, updateDraft, validateAdSlots } from './service';
+import { addRedirect, assertAdAccess, createDraft, publish, saveAdSlots, saveAdsTxt, saveBanner, setTenants, unpublish, updateDraft, validateAdSlots } from './service';
 import { ApiError } from '../api';
 import { repo } from '../repo';
 import type { User } from '../types';
@@ -80,19 +80,37 @@ describe('article lifecycle (BR-02, BR-04)', () => {
 });
 
 describe('ads', () => {
-  it('rejects slots without a fixed size (anti-CLS)', () => {
-    expect(() => validateAdSlots({ leaderboard: { width: 728 } })).toThrow();
+  it('rejects slots without a fixed size (anti-CLS) and unknown placements', () => {
+    expect(() => validateAdSlots({ 'home-top': { width: 728 } })).toThrow();
     expect(() => validateAdSlots([])).toThrow();
-    expect(() => validateAdSlots({ 'Bad Key': { width: 1, height: 1 } })).toThrow();
-    expect(validateAdSlots({ sidebar: { width: 300, height: 250 } })).toEqual({ sidebar: { width: 300, height: 250 } });
+    expect(() => validateAdSlots({ sidebar: { width: 300, height: 250 } })).toThrow();
+    expect(validateAdSlots({ 'home-middle': { width: 300, height: 250 } })).toEqual({ 'home-middle': { width: 300, height: 250 } });
   });
-  it('only books banners into configured slots with safe URLs', async () => {
-    await saveAdSlots(2, { leaderboard: { width: 728, height: 90 } });
-    await rejects(saveBanner(2, { slotCode: 'half-page', title: 'Tidak ada slot' }), 422);
-    await rejects(saveBanner(2, { slotCode: 'leaderboard', title: 'Skema buruk', targetUrl: 'javascript:alert(1)' }), 422);
-    const b = await saveBanner(2, { slotCode: 'leaderboard', title: 'Mitra Regional', targetUrl: 'https://contoh.invalid/' });
-    expect((await repo().activeBanners(2, new Date().toISOString())).map((x) => x.id)).toContain(b.id);
+  it('only books ads into placements switched on for that domain, with safe creatives', async () => {
+    await saveAdSlots(2, { 'home-top': { width: 728, height: 90 } });
+    await rejects(saveBanner(2, { slotCode: 'article-sidebar', title: 'Posisi mati di domain ini' }), 422);
+    await rejects(saveBanner(2, { slotCode: 'home-top', title: 'Skema buruk', targetUrl: 'javascript:alert(1)' }), 422);
+    await rejects(saveBanner(2, { kind: 'adsense', slotCode: 'home-top', title: 'Kode HTML', adsenseClient: '<script>', adsenseSlot: '1' }), 422);
+    await rejects(saveBanner(2, { kind: 'adsense', slotCode: 'home-top', title: 'Campur', adsenseClient: 'ca-pub-1234567890123456', adsenseSlot: '1234567890', targetUrl: 'https://contoh.invalid/' }), 422);
+    const b = await saveBanner(2, { slotCode: 'home-top', title: 'Mitra Regional', targetUrl: 'https://contoh.invalid/' });
+    const g = await saveBanner(2, { kind: 'adsense', slotCode: 'home-top', title: 'AdSense cabang', adsenseClient: 'ca-pub-1234567890123456', adsenseSlot: '1234567890' });
+    expect(g.kind).toBe('adsense');
+    expect((await repo().activeBanners(2, new Date().toISOString())).map((x) => x.id)).toEqual(expect.arrayContaining([b.id, g.id]));
     await rejects(saveBanner(3, { title: 'Salah domain' }, b.id), 404);
+  });
+  it('keeps ads of different domains apart, and scopes ad staff to their own domain', async () => {
+    expect((await repo().activeBanners(1, new Date().toISOString())).some((x) => x.tenantId !== 1)).toBe(false);
+    const scoped = { ...redaktur, role: 'iklan' as const, tenantId: 2 };
+    expect(() => assertAdAccess(scoped, 2)).not.toThrow();
+    expect(() => assertAdAccess(scoped, 1)).toThrow();
+    expect(() => assertAdAccess({ ...scoped, tenantId: null }, 1)).not.toThrow();
+  });
+  it('stores a valid ads.txt per domain and rejects markup', async () => {
+    expect(await saveAdsTxt(3, 'google.com, pub-7789735954443412, DIRECT, f08c47fec0942fa0\n# komentar\ncontact=iklan@contoh.invalid')).toMatch(/^google\.com/);
+    expect(await repo().adsTxt(3)).toContain('pub-7789735954443412');
+    expect(await repo().adsTxt(4)).toBeNull();
+    await rejects(saveAdsTxt(3, '<script>alert(1)</script>'), 422);
+    expect(await saveAdsTxt(3, '  ')).toBeNull();
   });
 });
 

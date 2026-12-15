@@ -8,7 +8,10 @@ dipakai di produksi sebelum butir-butir di bawah selesai, karena seluruhnya adal
 
 Urutan di bawah adalah urutan prioritas. Data bertanggal adalah hasil observasi publik 25 Sep 2026.
 
-## 0. MENDESAK: `lenteratoday.com` kedaluwarsa 8 Oktober 2026
+## 0. SELESAI: `lenteratoday.com` kedaluwarsa 8 Oktober 2026
+
+> Pembaruan 11 Des 2026 (RDAP Verisign): domain sudah diperpanjang sampai `2027-10-08T01:57:41Z`,
+> perubahan terakhir `2026-11-26`. Nameserver masih `ns1.huaweicloud-dns.*`. Isi di bawah dipertahankan sebagai catatan.
 
 | Fakta | Sumber |
 |---|---|

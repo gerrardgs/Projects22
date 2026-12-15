@@ -44,12 +44,17 @@ Setiap pasangan teks/latar wajib diuji kontras WCAG 2.1 AA sebelum token final d
 Ukuran mengikuti format standar IAB yang umum dipakai. Kontainer memesan ruang dengan
 `aspect-ratio`; materi iklan yang lebih kecil diletakkan di tengah, tidak mengubah tinggi kontainer.
 
-| Slot | Ukuran | Tampil di |
+Katalog posisi ada di `apps/web/src/lib/ads.ts`. Setiap domain memilih sendiri posisi yang aktif dan ukurannya
+(lihat [ARCHITECTURE.md](ARCHITECTURE.md) bagian 5.2). Ukuran bawaan:
+
+| Posisi | Ukuran bawaan | Tampil di |
 |---|---|---|
-| `leaderboard` | 728 x 90 | Desktop, header |
-| `mobile-banner` | 320 x 100 | Ponsel, header |
-| `medium-rectangle` | 300 x 250 | Sidebar dan sela paragraf |
-| `half-page` | 300 x 600 | Sidebar desktop |
+| `home-top` | 728 x 90 | Beranda, atas (desktop) |
+| `home-top-mobile` | 320 x 100 | Beranda, atas (ponsel) |
+| `home-middle` | 300 x 250 | Beranda, tengah |
+| `article-inline` | 300 x 250 | Artikel, di sela paragraf |
+| `article-sidebar` | 300 x 600 | Artikel, samping (desktop) |
+| `listing-sidebar` | 300 x 250 | Kanal, tag, indeks: samping |
 
 ```css
 .ad-slot { aspect-ratio: var(--ad-w) / var(--ad-h); width: 100%; max-width: calc(var(--ad-w) * 1px);

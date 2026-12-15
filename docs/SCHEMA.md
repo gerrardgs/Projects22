@@ -59,6 +59,12 @@ artikel di domain mana pun wajib memasang:
 
 Tanpa ini, domain regional bersaing dengan `lenteratoday.com` untuk artikel yang sama.
 
+## Kolom warisan sistem lama
+
+`categories` dan `articles` membawa kolom tambahan dari `jw_blog_category` dan `jw_blog` (pohon kanal,
+urutan menu, warna, unggulan, lampiran e-paper, meta SEO, ID News Center, penulis lama, `legacy_extra`).
+Pemetaan lengkap: [VENDOR-DUMP-AUDIT.md](VENDOR-DUMP-AUDIT.md) bagian 3.
+
 ## Hal yang dimodelkan dengan asumsi (wajib dicek saat dump vendor diterima)
 
 | Model | Dasar observasi (25 Sep 2026) | Asumsi yang belum terverifikasi |
@@ -67,6 +73,7 @@ Tanpa ini, domain regional bersaing dengan `lenteratoday.com` untuk artikel yang
 | E-paper sebagai kategori 37 | `/category/37/EPaper` dan `/category/37/News-EPaper` | Berkas PDF e-paper belum terlihat strukturnya |
 | Tag dan kategori tambahan | Tidak ada halaman tag di situs lama | Dump mungkin tidak memuat tag sama sekali |
 | Banner dengan ID lama | Tautan `/main/banner_ref/{id}` di beranda | Tabel banner vendor dan tujuan kliknya belum diketahui |
+| Kategori dan artikel | **Terverifikasi dengan dump 15 Des 2026** untuk tabel `jw_blog_category` dan `jw_blog` | ID artikel 2025 ke atas di dump berbeda dengan live; dump produksi dibutuhkan ([audit](VENDOR-DUMP-AUDIT.md) 4.1) |
 
 Skema tervalidasi di mysqld 8.4.7: 18 tabel; `smoke-test.sql` membuktikan 8 constraint negatif
 menolak data salah.

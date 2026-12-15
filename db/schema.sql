@@ -10,6 +10,7 @@ CREATE TABLE tenants (
   code          VARCHAR(32)  NOT NULL,                 -- short key, e.g. 'today'
   hostname      VARCHAR(253) NOT NULL,                 -- canonical host, e.g. 'lenteratoday.com'
   display_name  VARCHAR(120) NOT NULL,
+  tagline       VARCHAR(160) NOT NULL DEFAULT '',     -- shown in <title> and footer; live: 'Terkini, Berimbang, dan Terpercaya'
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
@@ -30,7 +31,8 @@ CREATE TABLE tenant_configs (
   logo_object_key  VARCHAR(512) NULL,
   ga4_measurement_id VARCHAR(32) NULL,
   gtm_container_id VARCHAR(32) NULL,
-  ad_slots_config  JSON NULL,                          -- slot id -> {width, height, aspect_ratio, creative}
+  ad_slots_config  JSON NULL,                          -- placement code (apps/web/src/lib/ads.ts) -> {width, height}; absent = not shown
+  ads_txt          TEXT NULL,                          -- served at /ads.txt on this domain only
   updated_at       DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (tenant_id),
   CONSTRAINT fk_cfg_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id),
@@ -50,18 +52,31 @@ CREATE TABLE users (
   last_login_at  DATETIME(3) NULL,
   is_active      BOOLEAN NOT NULL DEFAULT TRUE,
   legacy_id      INT UNSIGNED NULL,
+  tenant_id      SMALLINT UNSIGNED NULL,               -- ad staff of one domain (cabang); NULL = every domain
   created_at     DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
-  UNIQUE KEY uq_users_legacy (legacy_id)
+  UNIQUE KEY uq_users_legacy (legacy_id),
+  CONSTRAINT fk_users_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- id = legacy category id, so /category/{id}/{Name} resolves without a mapping table.
+-- Legacy source: jw_blog_category (docs/VENDOR-DUMP-AUDIT.md). Columns after slug keep every
+-- legacy field that drives navigation, so the menu tree and section order match the old site.
 CREATE TABLE categories (
   id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
   name        VARCHAR(120) NOT NULL,
   slug        VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,  -- exact legacy casing, e.g. 'Headline'
-  PRIMARY KEY (id)
+  parent_id   INT UNSIGNED NULL,                        -- bloc_parent_id; NULL = top level (e.g. 9 Pemerintahan under 18 Aktual)
+  kind        ENUM('news','page','gallery','updates','testimonial','shout') NOT NULL DEFAULT 'news',  -- bloc_type 1,2,4,5,6,7
+  menu_order  TINYINT UNSIGNED NOT NULL DEFAULT 0,      -- bloc_shortcut (0 = not in menu)
+  color       CHAR(7) NULL,                             -- '#2a3d4e' carried in the legacy title as 'Name|#2a3d4e'
+  image_url   VARCHAR(512) NULL,                        -- bloc_image with <jw:...> tokens resolved
+  description TEXT NULL,                                -- bloc_content
+  is_active   BOOLEAN NOT NULL DEFAULT TRUE,            -- bloc_status 2 = active, 1 = hidden
+  PRIMARY KEY (id),
+  KEY ix_categories_parent (parent_id),
+  CONSTRAINT fk_categories_parent FOREIGN KEY (parent_id) REFERENCES categories (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Static pages and sections served at /post/{id}/{Name}. Legacy ids come from 8 separate databases,
@@ -95,9 +110,21 @@ CREATE TABLE articles (
   video_object_key   VARCHAR(512) NULL,                -- reels: mp4 in media storage
   first_published_at DATETIME(3) NULL,                 -- set once; slug is frozen from this moment (BR-02)
   import_source      ENUM('vendor_dump','admin_export','public_crawl','native') NOT NULL DEFAULT 'native',
+  -- Legacy fields from jw_blog that the old site uses (docs/VENDOR-DUMP-AUDIT.md section 3).
+  is_featured        BOOLEAN NOT NULL DEFAULT FALSE,   -- blog_featured
+  attachment_url     VARCHAR(512) NULL,                -- blog_url: e-paper PDF or video file, tokens resolved
+  meta_title         VARCHAR(255) NULL,
+  meta_description   VARCHAR(512) NULL,
+  meta_keyword       VARCHAR(255) NULL,
+  legacy_shift_id    BIGINT UNSIGNED NULL,             -- blog_shift_id: id of the News Center copy the row was synced from
+  legacy_author_id   INT UNSIGNED NULL,                -- blog cby until jw users are imported into users.legacy_id
+  legacy_extra       JSON NULL,                        -- remaining jw_blog columns, kept verbatim for audit
   PRIMARY KEY (id),
   KEY ix_articles_published (status, published_at),
   KEY ix_articles_category (category_id, published_at),
+  KEY ix_articles_featured (is_featured, published_at),
+  KEY ix_articles_kind (status, kind, published_at),       -- reels rail: avoids a full scan when few reels exist
+  KEY ix_articles_shift (legacy_shift_id),
   CONSTRAINT fk_articles_tenant   FOREIGN KEY (primary_tenant_id) REFERENCES tenants (id),
   CONSTRAINT fk_articles_category FOREIGN KEY (category_id) REFERENCES categories (id),
   CONSTRAINT fk_articles_author   FOREIGN KEY (author_id) REFERENCES users (id),
@@ -155,7 +182,8 @@ CREATE TABLE media_assets (
   height       SMALLINT UNSIGNED NULL,
   created_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
-  UNIQUE KEY uq_media_key (object_key)
+  UNIQUE KEY uq_media_key (object_key),
+  KEY ix_media_sha256 (sha256)                         -- one central file per image: uploads reuse an existing key
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Irregular legacy URLs that do not match an id pattern. One hop only (BR-01).
@@ -175,8 +203,11 @@ CREATE TABLE legacy_url_lookup (
 CREATE TABLE ad_banners (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT,
   tenant_id        SMALLINT UNSIGNED NOT NULL,
-  slot_code        VARCHAR(40) NOT NULL,              -- key in ad_slots_config, e.g. 'leaderboard'
+  slot_code        VARCHAR(40) NOT NULL,              -- key in ad_slots_config, e.g. 'home-top'
   title            VARCHAR(160) NOT NULL,
+  kind             ENUM('image','adsense') NOT NULL DEFAULT 'image',
+  adsense_client   VARCHAR(32) NULL,                  -- ca-pub-...; no ad HTML or script is ever stored
+  adsense_slot     VARCHAR(16) NULL,
   image_object_key VARCHAR(512) NULL,
   target_url       VARCHAR(2048) NULL,
   starts_at        DATETIME(3) NULL,
@@ -187,7 +218,8 @@ CREATE TABLE ad_banners (
   KEY ix_banner_slot (tenant_id, slot_code, is_active),
   CONSTRAINT fk_banner_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id),
   CONSTRAINT chk_banner_window CHECK (starts_at IS NULL OR ends_at IS NULL OR starts_at < ends_at),
-  CONSTRAINT chk_banner_url CHECK (target_url IS NULL OR target_url LIKE 'https://%' OR target_url LIKE 'http://%')
+  CONSTRAINT chk_banner_url CHECK (target_url IS NULL OR target_url LIKE 'https://%' OR target_url LIKE 'http://%'),
+  CONSTRAINT chk_banner_adsense CHECK (kind <> 'adsense' OR (adsense_client REGEXP '^ca-pub-[0-9]{10,20}$' AND adsense_slot REGEXP '^[0-9]{6,16}$'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Read counter for "Terpopuler". Kept apart from articles so hot writes do not touch the content row.

@@ -48,7 +48,7 @@ export function Listing({ title, intro, items, mostRead, page, pages, basePath, 
           </div>
           <aside className="space-y-8 lg:col-span-4">
             <MostRead items={mostRead} />
-            <BannerSlot code="medium-rectangle" />
+            <BannerSlot code="listing-sidebar" />
           </aside>
         </div>
       )}

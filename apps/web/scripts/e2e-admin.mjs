@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { request } from 'node:http';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -213,7 +213,7 @@ try {
 
   const { c: ads } = await login('iklan@contoh.invalid');
   await check('ads role: slot validation (422) and banner click 302 counted', async () => {
-    const bad = await ads.call('/api/v1/tenants/today/ad-slots', { method: 'PUT', body: { leaderboard: { width: 728 } } });
+    const bad = await ads.call('/api/v1/tenants/today/ad-slots', { method: 'PUT', body: { 'home-top': { width: 728 } } });
     assert.equal(bad.status, 422);
     const before = (await ads.call('/api/v1/tenants/today/banners')).json.find((b) => b.id === 76).clicks;
     const click = await client().call('/main/banner_ref/76');
@@ -225,6 +225,43 @@ try {
     assert.equal(forbidden.status, 200); // listing is read-only for every role
     const noPublish = await ads.call(`/api/v1/articles/${draftId}/publish`, { method: 'POST', body: { tenants: ['today'] } });
     assert.equal(noPublish.status, 403);
+  });
+
+  await check('ads per domain: each domain has its own spaces, ads and ads.txt; branch ad staff limited to their domain', async () => {
+    // Centre and branch show different advertisers in the same placement.
+    const home = await client().call('/');
+    const branchHome = await client(`regional-1.localhost:${PORT}`).call('/');
+    assert.match(home.text, /Contoh banner mitra A/);
+    assert.doesNotMatch(home.text, /mitra cabang Regional 1/);
+    assert.match(branchHome.text, /mitra cabang Regional 1/);
+    assert.doesNotMatch(branchHome.text, /Contoh banner mitra A/);
+    // Branch ad staff: own domain yes, centre no (API and page).
+    const { c: branchAds } = await login('iklan.regional1@contoh.invalid');
+    assert.equal((await branchAds.call('/api/v1/tenants/regional-1/banners')).status, 200);
+    assert.equal((await branchAds.call('/api/v1/tenants/today/banners')).status, 403);
+    assert.equal((await branchAds.call('/api/v1/tenants/today/ad-slots', { method: 'PUT', body: {} })).status, 403);
+    assert.equal((await branchAds.call('/api/v1/banners/76', { method: 'PATCH', body: { isActive: false } })).status, 403);
+    // ads.txt is per domain: set on the branch only.
+    const put = await branchAds.call('/api/v1/tenants/regional-1/ads-txt', { method: 'PUT', body: { text: 'google.com, pub-1111111111111111, DIRECT, f08c47fec0942fa0' } });
+    assert.equal(put.status, 200, JSON.stringify(put.json));
+    assert.equal((await branchAds.call('/api/v1/tenants/regional-1/ads-txt', { method: 'PUT', body: { text: '<script>x</script>' } })).status, 422);
+    const branchTxt = await client(`regional-1.localhost:${PORT}`).call('/ads.txt');
+    assert.equal(branchTxt.status, 200);
+    assert.match(branchTxt.text, /pub-1111111111111111/);
+    assert.equal((await client(`regional-2.localhost:${PORT}`).call('/ads.txt')).status, 404);
+    // AdSense: structured ids only; markup is refused.
+    const adsense = await branchAds.call('/api/v1/tenants/regional-1/banners', { method: 'POST', body: { kind: 'adsense', slotCode: 'home-middle', title: 'AdSense cabang', adsenseClient: 'ca-pub-1111111111111111', adsenseSlot: '2222222222' } });
+    assert.equal(adsense.status, 201, JSON.stringify(adsense.json));
+    const inject = await branchAds.call('/api/v1/tenants/regional-1/banners', { method: 'POST', body: { kind: 'adsense', slotCode: 'home-middle', title: 'x', adsenseClient: '"><script>alert(1)</script>', adsenseSlot: '1' } });
+    assert.equal(inject.status, 422);
+    const withAdsense = await client(`regional-1.localhost:${PORT}`).call('/');
+    assert.match(withAdsense.text, /data-ad-client="ca-pub-1111111111111111"/);
+    // A placement switched off for a domain disappears there only.
+    const slots = (await branchAds.call('/api/v1/tenants/regional-1/ad-slots')).json;
+    delete slots['home-top'];
+    assert.equal((await branchAds.call('/api/v1/tenants/regional-1/ad-slots', { method: 'PUT', body: slots })).status, 200);
+    assert.doesNotMatch((await client(`regional-1.localhost:${PORT}`).call('/')).text, /mitra cabang Regional 1/);
+    assert.match((await client().call('/')).text, /Contoh banner mitra A/);
   });
 
   await check('media: signed local upload works, tampered signature is refused, file is served', async () => {
@@ -241,6 +278,24 @@ try {
     assert.equal(got.headers.get('content-type'), 'image/png');
     const exe = await red.call('/api/v1/media/uploads', { method: 'POST', body: { contentType: 'text/html', size: 10 } });
     assert.equal(exe.status, 415);
+  });
+  await check('central media: the same file is reused, not uploaded twice, and is listed in the library', async () => {
+    const jpg = Buffer.from('central-asset-e2e');
+    const sha256 = createHash('sha256').update(jpg).digest('hex');
+    const first = await red.call('/api/v1/media/uploads', { method: 'POST', body: { contentType: 'image/jpeg', size: jpg.length, sha256 } });
+    assert.equal(first.status, 201, JSON.stringify(first.json));
+    assert.equal(first.json.reused, false);
+    const again = await red.call('/api/v1/media/uploads', { method: 'POST', body: { contentType: 'image/jpeg', size: jpg.length, sha256 } });
+    assert.equal(again.status, 200);
+    assert.equal(again.json.reused, true);
+    assert.equal(again.json.key, first.json.key);
+    assert.equal(again.json.upload, undefined);
+    const bad = await red.call('/api/v1/media/uploads', { method: 'POST', body: { contentType: 'image/jpeg', size: jpg.length, sha256: 'xyz' } });
+    assert.equal(bad.status, 400);
+    const lib = await red.call('/api/v1/media?type=image');
+    assert.equal(lib.status, 200);
+    assert.ok(lib.json.items.some((m) => m.objectKey === first.json.key));
+    assert.equal((await client().call('/api/v1/media?type=image')).status, 401);
   });
   await check('legacy /upload/* answers one 301 to the media host', async () => {
     const r = await client().call('/upload/logo-lenteratoday.png');

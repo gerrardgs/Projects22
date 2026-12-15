@@ -71,3 +71,18 @@ describe('timeAgo', () => {
     expect(timeAgo(new Date(now - 3 * 3600_000).toISOString(), now)).toBe('3 jam lalu');
   });
 });
+
+describe('central media store', () => {
+  it('finds an uploaded file by SHA-256 and lists newest first per type', async () => {
+    const r = createMemoryStore();
+    const sha = 'a'.repeat(64);
+    await r.recordMedia({ objectKey: 'c/newscenter/news/2612/a.jpg', mimeType: 'image/jpeg', byteSize: 10, uploadedBy: 1, sha256: sha });
+    await r.recordMedia({ objectKey: 'c/newscenter/reels/2612/b.mp4', mimeType: 'video/mp4', byteSize: 20, uploadedBy: 1, sha256: null });
+    await r.recordMedia({ objectKey: 'c/newscenter/news/2612/c.jpg', mimeType: 'image/jpeg', byteSize: 30, uploadedBy: 2, sha256: null });
+    expect((await r.mediaBySha256(sha))?.objectKey).toBe('c/newscenter/news/2612/a.jpg');
+    expect(await r.mediaBySha256('b'.repeat(64))).toBeNull();
+    const images = await r.listMedia({ mimePrefix: 'image/', limit: 24 });
+    expect(images.map((m) => m.objectKey)).toEqual(['c/newscenter/news/2612/c.jpg', 'c/newscenter/news/2612/a.jpg']);
+    expect((await r.listMedia({ mimePrefix: 'image/', limit: 24, beforeId: images[0].id })).length).toBe(1);
+  });
+});

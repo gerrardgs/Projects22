@@ -28,6 +28,7 @@ Seluruh dokumen proyek berada di folder ini. Urutan baca yang disarankan bila wa
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Kondisi saat ini vs target, alur request, topologi DNS |
 | [TECHSTACKS.md](TECHSTACKS.md) | Versi stack terverifikasi per 25 Sep 2026 |
 | [DATABASE.md](DATABASE.md) | MySQL 8.4, risiko impor, alur ETL |
+| [VENDOR-DUMP-AUDIT.md](VENDOR-DUMP-AUDIT.md) | Audit dump `jw_blog`/`jw_blog_category` 15 Des 2026, pemetaan kolom, temuan ID, cara menjalankan ETL |
 | [SCHEMA.md](SCHEMA.md) | Kontrak tabel, diagram relasi, aturan canonical |
 | [SECURITY.md](SECURITY.md) | Temuan observasi pasif, M-06, checklist |
 | [CODE_STYLE.md](CODE_STYLE.md) | Konvensi JS/TS, SQL, Git |

@@ -18,7 +18,7 @@ Sistem dirancang untuk memigrasikan ekosistem berita Lentera Media Group dari ve
 
 > [!WARNING]
 > ### ⚠️ TINDAKAN OPERASIONAL MENDESAK (NON-TEKNIS)
-> 1. **Domain `lenteratoday.com` kedaluwarsa pada 8 Oktober 2026** (Hasil audit RDAP Verisign, 25 Sep 2026). Perpanjangan sewa domain harus segera diselesaikan pemilik akun registrar (Rumahweb) sebelum tanggal tersebut, terlepas dari progres migrasi kode.
+> 1. **Dump vendor 15 Des 2026 belum aman untuk cutover**: ID artikel 2025 ke atas berbeda dengan situs live dan data berhenti di 9 Mar 2026. Minta dump produksi. Rincian: [`docs/VENDOR-DUMP-AUDIT.md`](./docs/VENDOR-DUMP-AUDIT.md). (Domain `lenteratoday.com` sudah diperpanjang sampai 8 Okt 2027, RDAP Verisign 11 Des 2026.)
 > 2. **TTL Delegasi NS `.com` adalah 48 Jam**. Perubahan *nameserver* (NS) ke Cloudflare harus dieksekusi **minimal 7 hari sebelum hari cutover**, bukan di hari H, untuk mencegah propagasi parsial di berbagai ISP dunia. Rincian mitigasi: [`docs/05-TAHAP-3-TINDAKAN-NON-TEKNIS.md`](./docs/05-TAHAP-3-TINDAKAN-NON-TEKNIS.md).
 
 ---

@@ -84,6 +84,9 @@ export type Banner = {
   tenantId: number;
   slotCode: string;
   title: string;
+  kind: 'image' | 'adsense';             // adsense: rendered from the two ids below by a fixed template
+  adsenseClient: string | null;           // ca-pub-...
+  adsenseSlot: string | null;             // numeric ad unit id
   imageObjectKey: string | null;
   targetUrl: string | null;
   startsAt: string | null;
@@ -93,6 +96,9 @@ export type Banner = {
 };
 
 export type Redirect = { tenantId: number; legacyPath: string; targetPath: string; source: 'sitemap' | 'gsc' | 'log' | 'manual' };
+
+// One row per file in the central media store (cdn.lentera.co). Every domain references the same key.
+export type MediaAsset = { id: number; objectKey: string; mimeType: string; byteSize: number | null; createdAt: string };
 
 export interface Repository {
   tenantByHost(host: string): Promise<Tenant | null>;
@@ -132,6 +138,7 @@ export type User = {
   lockedUntil: string | null;
   lastLoginAt: string | null;
   isActive: boolean;
+  tenantId: number | null;                // domain scope for ad staff; null = every domain
 };
 
 export type Session = {
@@ -170,7 +177,7 @@ export interface AdminRepository {
   userByEmail(email: string): Promise<User | null>;
   userById(id: number): Promise<User | null>;
   users(): Promise<User[]>;
-  createUser(u: Omit<User, 'id' | 'failedLogins' | 'lockedUntil' | 'lastLoginAt' | 'totpSecretEnc' | 'totpEnabled'>): Promise<User>;
+  createUser(u: Omit<User, 'id' | 'failedLogins' | 'lockedUntil' | 'lastLoginAt' | 'totpSecretEnc' | 'totpEnabled' | 'tenantId'> & { tenantId?: number | null }): Promise<User>;
   updateUser(id: number, patch: Partial<Pick<User, 'failedLogins' | 'lockedUntil' | 'lastLoginAt' | 'totpSecretEnc' | 'totpEnabled' | 'isActive' | 'passwordHash' | 'role' | 'displayName'>>): Promise<User>;
 
   createSession(s: Session): Promise<void>;
@@ -197,6 +204,8 @@ export interface AdminRepository {
   saveIdempotency(userId: number, keyHash: string, status: number, body: unknown): Promise<void>;
 
   setAdSlots(tenantId: number, slots: AdSlots): Promise<void>;
+  adsTxt(tenantId: number): Promise<string | null>;
+  setAdsTxt(tenantId: number, text: string | null): Promise<void>;
   banners(tenantId: number): Promise<Banner[]>;
   banner(id: number): Promise<Banner | null>;
   saveBanner(b: Omit<Banner, 'id' | 'clicks'> & { id?: number }): Promise<Banner>;
@@ -205,7 +214,9 @@ export interface AdminRepository {
   saveRedirect(r: Redirect): Promise<void>;
   deleteRedirect(tenantId: number, legacyPath: string): Promise<boolean>;
 
-  recordMedia(m: { objectKey: string; mimeType: string; byteSize: number | null; uploadedBy: number }): Promise<void>;
+  recordMedia(m: { objectKey: string; mimeType: string; byteSize: number | null; uploadedBy: number; sha256: string | null }): Promise<void>;
+  mediaBySha256(sha256: string): Promise<MediaAsset | null>;
+  listMedia(o: { mimePrefix: string; limit: number; beforeId?: number }): Promise<MediaAsset[]>;
 }
 
 export type Store = Repository & AdminRepository;

@@ -65,4 +65,4 @@ export async function endSession() {
   jar.delete(cookieName(secure));
 }
 
-export const publicUser = (u: User) => ({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, totpEnabled: u.totpEnabled });
+export const publicUser = (u: User) => ({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, totpEnabled: u.totpEnabled, tenantId: u.tenantId });
